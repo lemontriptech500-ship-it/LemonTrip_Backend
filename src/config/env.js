@@ -78,6 +78,12 @@ export const env = {
     keyPath: getEnv('HOTELBEDS_KEY_PATH') || getEnv('HOTELBEDS_MTLS_KEY'),
     caPath: getEnv('HOTELBEDS_CA_PATH') || getEnv('HOTELBEDS_MTLS_CA'),
   },
+  // Phone OTP (SMS). Use the same Twilio values as the mobile backend.
+  otpProvider: getEnv('OTP_PROVIDER'),
+  twilioAccountSid: getEnv('TWILIO_ACCOUNT_SID'),
+  twilioAuthToken: getEnv('TWILIO_AUTH_TOKEN'),
+  otpSender: getEnv('OTP_SENDER'),
+  defaultPhoneRegion: getEnv('DEFAULT_PHONE_REGION') || 'IN',
   resendApiKey: getEnv('RESEND_API_KEY'),
   newsletterFromEmail: getEnv('NEWSLETTER_FROM_EMAIL') || 'LemonTrip <onboarding@resend.dev>',
   newsletterTestRecipient: getEnv('NEWSLETTER_TEST_RECIPIENT').trim().toLowerCase(),
