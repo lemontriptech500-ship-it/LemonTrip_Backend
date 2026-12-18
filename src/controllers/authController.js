@@ -1,3 +1,6 @@
+import { rejectInactive } from '../middlewares/authMiddleware.js'
+import { rateAllowed } from '../utils/rateLimit.js'
+import { issueVerification } from '../services/emailVerification.js'
 import bcrypt from 'bcryptjs'
 import crypto from 'node:crypto'
 import { pool } from '../config/db.js'
@@ -9,7 +12,6 @@ import {
   createUser,
   findUserByEmail,
   findUserByGoogleId,
-  findUserById,
   linkGoogleAccount,
   updateUserProfile,
 } from '../db/queries.js'
@@ -25,10 +27,13 @@ export async function register(request, response, next) {
     const normalizedName = typeof name === 'string' ? name.trim() : ''
     const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : ''
     const normalizedPhone = typeof phone === 'string' ? phone.trim() : ''
-    if (!normalizedName || !normalizedEmail || !password || password.length < 6) {
+    if (!normalizedName || !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(normalizedEmail) || normalizedEmail.length > 254 || !password || password.length < 6) {
       return response.status(400).json({ success: false, error: { message: 'Name, email, and a password of at least 6 characters are required' } })
     }
 
+    if (!rateAllowed(`signup:${request.ip}`, 10, 3_600_000)) {
+      return response.status(429).json({ success: false, error: { message: 'Too many registration attempts. Try again later.' } })
+    }
     const existingUser = await findUserByEmail(normalizedEmail)
     if (existingUser) {
       return response.status(409).json({ success: false, error: { message: 'Email is already registered' } })
@@ -36,7 +41,14 @@ export async function register(request, response, next) {
 
     const passwordHash = await bcrypt.hash(password, 12)
     const user = await createUser({ name: normalizedName, email: normalizedEmail, phone: normalizedPhone, passwordHash })
-    return response.status(201).json({ success: true, data: { user, token: createToken(user) } })
+    if (user.account_status !== 'active') return rejectInactive(response, user.account_status)
+    let verificationSent = false
+    try {
+      verificationSent = await issueVerification(user.id, 'website') === 'sent'
+    } catch {
+      console.warn('Registration completed without verification delivery.')
+    }
+    return response.status(201).json({ success: true, data: { user, token: createToken(user), verificationSent } })
   } catch (error) {
     return next(error)
   }
@@ -62,6 +74,7 @@ export async function login(request, response, next) {
       return response.status(401).json({ success: false, error: { message: 'Invalid email or password' } })
     }
 
+    if (user.account_status !== 'active') return rejectInactive(response, user.account_status)
     const { password_hash: _passwordHash, google_id: _googleId, ...safeUser } = user
     return response.json({ success: true, data: { user: safeUser, token: createToken(safeUser) } })
   } catch (error) {
@@ -93,6 +106,7 @@ export async function googleAuth(request, response, next) {
       if (existingGoogle) {
         user = existingGoogle
       } else if (existingEmail && !existingEmail.google_id) {
+        if (existingEmail.account_status !== 'active') return rejectInactive(response, existingEmail.account_status)
         // Google has already verified this email. Link it to the matching local
         // account so users can use Google without creating a duplicate account.
         user = await linkGoogleAccount({ userId: existingEmail.id, googleId: profile.googleId, avatar: profile.avatar })
@@ -106,6 +120,7 @@ export async function googleAuth(request, response, next) {
       }
     }
 
+    if (user.account_status !== 'active') return rejectInactive(response, user.account_status)
     const { password_hash: _passwordHash, google_id: _googleId, ...safeUser } = user
     return response.json({ success: true, data: { user: safeUser, token: createToken(safeUser) } })
   } catch (error) {
@@ -121,16 +136,8 @@ export function googleAuthConfig(_request, response) {
   return response.json({ success: true, data: { clientId: env.googleClientId } })
 }
 
-export async function me(request, response, next) {
-  try {
-    const user = await findUserById(request.user.id)
-    if (!user) {
-      return response.status(404).json({ success: false, error: { message: 'User not found' } })
-    }
-    return response.json({ success: true, data: { user } })
-  } catch (error) {
-    return next(error)
-  }
+export function me(request, response) {
+  return response.json({ success: true, data: { user: request.user } })
 }
 
 export async function updateProfile(request, response, next) {

@@ -1,9 +1,9 @@
+import { mockAdmin } from './mockAdmin.js'
 import { afterEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import jwt from 'jsonwebtoken'
 import request from 'supertest'
 import app from '../src/app.js'
-import { pool } from '../src/config/db.js'
 import { env } from '../src/config/env.js'
 
 const API = '/api/v1/admin/packages'
@@ -34,7 +34,7 @@ test('admin package list requires admin access', async () => {
 
 test('admin can create a package', async (t) => {
   let queryText
-  t.mock.method(pool, 'query', async (sql) => {
+  mockAdmin(t, async (sql) => {
     queryText = sql
     return { rows: [{ id: 'pkg-kerala-test', ...payload }], rowCount: 1 }
   })
@@ -46,7 +46,8 @@ test('admin can create a package', async (t) => {
   assert.match(queryText, /INSERT INTO travel_packages/)
 })
 
-test('admin cannot create an invalid package', async () => {
+test('admin cannot create an invalid package', async (t) => {
+  mockAdmin(t)
   const res = await request(app).post(API).set('Authorization', `Bearer ${token()}`).send({ ...payload, priceAmount: 0 })
   assert.equal(res.status, 400)
   assert.match(res.body.error.message, /Price amount/)

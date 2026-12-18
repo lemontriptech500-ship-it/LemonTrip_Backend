@@ -1,53 +1,60 @@
 import jwt from 'jsonwebtoken'
 import { env } from '../config/env.js'
-import { pool } from '../config/db.js'
+import { findUserById } from '../db/queries.js'
 
-export async function requireAuth(request, response, next) {
-  const authorization = request.headers.authorization
-  const token = authorization?.startsWith('Bearer ')
-    ? authorization.slice(7)
-    : null
+export function rejectInactive(response, status) {
+  const pending = status === 'pending'
+  return response.status(403).json({
+    success: false,
+    error: {
+      code: pending ? 'ACCOUNT_PENDING' : 'ACCOUNT_DISABLED',
+      message: pending ? 'Verify your email before signing in.' : 'This account is unavailable. Contact support.',
+    },
+  })
+}
 
-  if (!token) {
-    return response.status(401).json({ success: false, error: { message: 'Authentication required' } })
-  }
+// Admin package requests traverse both mounted admin routers.
+const validated = new WeakSet()
 
-  let payload
-  try {
-    payload = jwt.verify(token, env.jwtSecret)
-  } catch {
-    return response.status(401).json({ success: false, error: { message: 'Invalid or expired token' } })
-  }
-  if (!payload || typeof payload !== 'object') {
-    return response.status(401).json({ success: false, error: { message: 'Invalid token' } })
-  }
-  // The shared mobile auth service issues `sub`; website legacy tokens use `id`.
-  const userId = typeof payload.id === 'string' ? payload.id : payload.sub
-  if (typeof userId !== 'string') {
-    return response.status(401).json({ success: false, error: { message: 'Invalid token' } })
-  }
-  try {
-    if (payload.sid !== undefined) {
-      if (typeof payload.sid !== 'string') {
-        return response.status(401).json({ success: false, error: { message: 'Invalid token' } })
-      }
-      const session = await pool.query(
-        'SELECT id FROM user_sessions WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL AND expires_at > now()',
-        [payload.sid, userId],
-      )
-      if (!session.rowCount) {
-        return response.status(401).json({ success: false, error: { message: 'Session expired or revoked' } })
-      }
+export function authenticate(optional) {
+  return async (request, response, next) => {
+    if (validated.has(request)) return next()
+    const header = request.headers.authorization
+    const token = header?.startsWith('Bearer ') && header.slice(7)
+    const unauthorized = message => optional ? next() : response.status(401).json({ success: false, error: { message } })
+    request.user = null
+    if (!token) return unauthorized('Authentication required')
+    let payload
+    try {
+      payload = jwt.verify(token, env.jwtSecret)
+    } catch {
+      return unauthorized('Invalid or expired token')
     }
-    request.user = { ...payload, id: userId }
-    return next()
-  } catch (error) {
-    return next(error)
+    const id = payload?.id ?? payload?.sub
+    if (!id || typeof id !== 'string' || (payload.sid !== undefined && (!payload.sid || typeof payload.sid !== 'string'))) {
+      return unauthorized('Invalid token')
+    }
+    try {
+      const account = await findUserById(id, payload.sid)
+      if (!account) return unauthorized('Account or session unavailable')
+      if (account.account_status !== 'active') return optional ? next() : rejectInactive(response, account.account_status)
+      request.user = account
+      validated.add(request)
+      return next()
+    } catch (error) {
+      return next(error)
+    }
   }
 }
 
+export const requireAuth = authenticate(false)
+
 export function requireAdmin(request, response, next) {
-  if (!env.adminPanelEmails.includes(String(request.user?.email || '').toLowerCase())) {
+  // requireAuth supplies the current database record, never JWT profile claims.
+  const account = request.user
+  const email = account?.email?.trim().toLowerCase()
+  if (!validated.has(request) || !account?.id || account.account_status !== 'active' || account.emailVerified !== true ||
+      !email || !env.adminPanelEmails.includes(email)) {
     return response.status(403).json({ success: false, error: { message: 'Administrator access required' } })
   }
   return next()

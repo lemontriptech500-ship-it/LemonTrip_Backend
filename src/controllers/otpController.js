@@ -1,3 +1,4 @@
+import { rejectInactive } from '../middlewares/authMiddleware.js'
 import crypto from 'node:crypto'
 import jwt from 'jsonwebtoken'
 import { pool } from '../config/db.js'
@@ -178,7 +179,11 @@ export async function verifyOtp(request, response, next) {
       user = inserted.rows[0]
     } else {
       user = await findUserByPhone(client, normalized)
-      if (!user || user.account_status === 'disabled' || user.account_status === 'pending') {
+      if (user && user.account_status !== 'active') {
+        await client.query('ROLLBACK')
+        return rejectInactive(response, user.account_status)
+      }
+      if (!user) {
         await client.query('ROLLBACK')
         return fail(response, 400, 'The code is invalid or expired. Request a new code.')
       }
@@ -242,7 +247,8 @@ export async function firebasePhoneAuth(request, response, next) {
     let user = await findUserByPhone(pool, normalized)
 
     if (purposeInput === 'login') {
-      if (!user || user.account_status !== 'active') {
+      if (user && user.account_status !== 'active') return rejectInactive(response, user.account_status)
+      if (!user) {
         return fail(response, 404, 'No account found for this number. Create an account first.', 'PHONE_ACCOUNT_NOT_FOUND')
       }
       await pool.query('UPDATE users SET phone = $1, phone_verified = true, platform = $2, updated_at = now() WHERE id = $3', [phoneE164, 'website', user.id])

@@ -1,3 +1,4 @@
+import { mockAdmin } from './mockAdmin.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import jwt from 'jsonwebtoken'
@@ -42,7 +43,7 @@ test('POST /newsletter/unsubscribe deactivates a subscriber', async (t) => {
 
 test('POST /newsletter/send sends only active subscribers', async (t) => {
   const sent = []
-  t.mock.method(pool, 'query', async () => ({ rows: [{ id: 'subscriber-1', email: 'active@example.com' }] }))
+  mockAdmin(t, async () => ({ rows: [{ id: 'subscriber-1', email: 'active@example.com' }] }))
   setNewsletterEmailSender(async (message) => { sent.push(message); return { id: 'email-1' } })
   t.after(() => setNewsletterEmailSender())
   const res = await request(app)
@@ -57,7 +58,7 @@ test('POST /newsletter/send sends only active subscribers', async (t) => {
 })
 
 test('POST /newsletter/send returns a provider failure', async (t) => {
-  t.mock.method(pool, 'query', async () => ({ rows: [{ id: 'subscriber-1', email: 'active@example.com' }] }))
+  mockAdmin(t, async () => ({ rows: [{ id: 'subscriber-1', email: 'active@example.com' }] }))
   setNewsletterEmailSender(async () => { throw new Error('Resend unavailable') })
   t.after(() => setNewsletterEmailSender())
   const res = await request(app)
@@ -68,7 +69,8 @@ test('POST /newsletter/send returns a provider failure', async (t) => {
   assert.match(res.body.error.message, /delivery failed/i)
 })
 
-test('POST /newsletter/send rejects invalid newsletter content', async () => {
+test('POST /newsletter/send rejects invalid newsletter content', async (t) => {
+  mockAdmin(t)
   const res = await request(app)
     .post(`${API}/send`)
     .set('Authorization', `Bearer ${adminToken()}`)
@@ -76,7 +78,8 @@ test('POST /newsletter/send rejects invalid newsletter content', async () => {
   assert.equal(res.status, 400)
 })
 
-test('POST /newsletter/send rejects unauthorized administrators', async () => {
+test('POST /newsletter/send rejects unauthorized administrators', async (t) => {
+  mockAdmin(t)
   const token = jwt.sign({ id: 'user-1', email: 'traveler@example.com' }, env.jwtSecret, { expiresIn: '7d' })
   const res = await request(app)
     .post(`${API}/send`)
@@ -90,7 +93,7 @@ test('POST /newsletter/send-test sends only to the configured recipient with a s
   env.newsletterTestRecipient = 'newsletter-test@example.com'
   t.after(() => { env.newsletterTestRecipient = originalRecipient; setNewsletterEmailSender() })
   const sent = []
-  t.mock.method(pool, 'query', async () => ({ rows: [{ id: 'test-subscriber-1', email: 'newsletter-test@example.com' }] }))
+  mockAdmin(t, async () => ({ rows: [{ id: 'test-subscriber-1', email: 'newsletter-test@example.com' }] }))
   setNewsletterEmailSender(async (message) => { sent.push(message); return { id: 'resend-test-1' } })
 
   const res = await request(app)
@@ -116,6 +119,7 @@ test('POST /newsletter/send-test sends only to the configured recipient with a s
 })
 
 test('POST /newsletter/send-test requires an admin and cannot be aimed at another address', async (t) => {
+  mockAdmin(t)
   const sent = []
   setNewsletterEmailSender(async (message) => { sent.push(message); return { id: 'unexpected' } })
   t.after(() => setNewsletterEmailSender())
@@ -129,6 +133,7 @@ test('POST /newsletter/send-test requires an admin and cannot be aimed at anothe
 })
 
 test('POST /newsletter/send-test reports missing dedicated test-recipient configuration', async (t) => {
+  mockAdmin(t)
   const originalRecipient = env.newsletterTestRecipient
   env.newsletterTestRecipient = ''
   t.after(() => { env.newsletterTestRecipient = originalRecipient })

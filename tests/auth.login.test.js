@@ -12,7 +12,7 @@ test('POST /auth/login succeeds with correct credentials', async (t) => {
   t.mock.method(pool, 'query', async () => ({
     rows: [
       {
-        id: 'user-1',
+        account_status: 'active', id: 'user-1',
         name: 'Rahul Sharma',
         email: 'rahul@example.com',
         phone: '9876543210',
@@ -43,7 +43,7 @@ test('POST /auth/login rejects an unknown email with 401', async (t) => {
 test('POST /auth/login rejects a wrong password with 401', async (t) => {
   const passwordHash = await bcrypt.hash('secret1', 12)
   t.mock.method(pool, 'query', async () => ({
-    rows: [{ id: 'user-1', email: 'rahul@example.com', password_hash: passwordHash }],
+    rows: [{ account_status: 'active', id: 'user-1', email: 'rahul@example.com', password_hash: passwordHash }],
   }))
 
   const res = await request(app).post(`${API}/login`).send({ email: 'rahul@example.com', password: 'wrong-pass' })
@@ -54,7 +54,7 @@ test('POST /auth/login rejects a wrong password with 401', async (t) => {
 
 test('POST /auth/login tells a Google-only account to use Google Sign-In', async (t) => {
   t.mock.method(pool, 'query', async () => ({
-    rows: [{ id: 'user-2', email: 'google.user@example.com', password_hash: null, provider: 'google' }],
+    rows: [{ account_status: 'active', id: 'user-2', email: 'google.user@example.com', password_hash: null, provider: 'google' }],
   }))
 
   const res = await request(app)

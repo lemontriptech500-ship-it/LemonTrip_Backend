@@ -7,10 +7,11 @@ import { pool } from '../src/config/db.js'
 const API = '/api/v1/auth'
 
 test('POST /auth/register creates a new account and returns user + token', async (t) => {
+  t.mock.method(pool, 'connect', async () => { throw new Error('Verification unavailable') })
   t.mock.method(pool, 'query', async (sql) => {
     if (sql.startsWith('SELECT')) return { rows: [] } // no existing user
     return {
-      rows: [{ id: 'user-1', name: 'Rahul Sharma', email: 'rahul@example.com', phone: '9876543210' }],
+      rows: [{ account_status: 'active', id: 'user-1', name: 'Rahul Sharma', email: 'rahul@example.com', phone: '9876543210' }],
     }
   })
 
@@ -22,6 +23,7 @@ test('POST /auth/register creates a new account and returns user + token', async
   })
 
   assert.equal(res.status, 201)
+  assert.equal(res.body.data.verificationSent, false)
   assert.equal(res.body.success, true)
   assert.equal(res.body.data.user.email, 'rahul@example.com')
   assert.equal(typeof res.body.data.token, 'string')
@@ -59,9 +61,10 @@ test('POST /auth/register rejects a short password with 400', async (t) => {
 })
 
 test('POST /auth/register never leaks password_hash back to the client', async (t) => {
+  t.mock.method(pool, 'connect', async () => { throw new Error('Verification unavailable') })
   t.mock.method(pool, 'query', async (sql) => {
     if (sql.startsWith('SELECT')) return { rows: [] }
-    return { rows: [{ id: 'user-1', name: 'Rahul Sharma', email: 'rahul@example.com', phone: '9876543210' }] }
+    return { rows: [{ account_status: 'active', id: 'user-1', name: 'Rahul Sharma', email: 'rahul@example.com', phone: '9876543210' }] }
   })
 
   const res = await request(app).post(`${API}/register`).send({
