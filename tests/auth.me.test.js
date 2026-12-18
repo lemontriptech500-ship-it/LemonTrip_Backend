@@ -14,7 +14,7 @@ function tokenFor(id, email) {
 
 test('GET /auth/me returns the current user for a valid bearer token', async (t) => {
   t.mock.method(pool, 'query', async () => ({
-    rows: [{ id: 'user-1', name: 'Rahul Sharma', email: 'rahul@example.com', phone: '9876543210' }],
+    rows: [{ account_status: 'active', id: 'user-1', name: 'Rahul Sharma', email: 'rahul@example.com', phone: '9876543210' }],
   }))
 
   const token = tokenFor('user-1', 'rahul@example.com')
@@ -34,11 +34,11 @@ test('GET /auth/me rejects an invalid/tampered token', async () => {
   assert.equal(res.status, 401)
 })
 
-test('GET /auth/me returns 404 when the token is valid but the user no longer exists', async (t) => {
+test('GET /auth/me returns 401 when the token is valid but the user no longer exists', async (t) => {
   t.mock.method(pool, 'query', async () => ({ rows: [] }))
 
   const token = tokenFor('ghost-user', 'ghost@example.com')
   const res = await request(app).get(`${API}/me`).set('Authorization', `Bearer ${token}`)
 
-  assert.equal(res.status, 404)
+  assert.equal(res.status, 401)
 })

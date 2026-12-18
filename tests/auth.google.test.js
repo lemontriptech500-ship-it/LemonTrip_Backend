@@ -20,7 +20,7 @@ test('POST /auth/google creates a brand-new user on Google sign-up', async (t) =
     if (sql.includes('google_id = $1')) return { rows: [] } // findUserByGoogleId -> none yet
     if (sql.includes('email = $1')) return { rows: [] } // findUserByEmail -> none yet
     return {
-      rows: [{ id: 'user-new', name: profile.name, email: profile.email, phone: null, avatar: profile.avatar, provider: 'google' }],
+      rows: [{ account_status: 'active', id: 'user-new', name: profile.name, email: profile.email, phone: null, avatar: profile.avatar, provider: 'google' }],
     } // createGoogleUser
   })
 
@@ -39,7 +39,7 @@ test('POST /auth/google logs in an existing Google user without creating a dupli
   t.mock.method(pool, 'query', async (sql) => {
     if (sql.includes('INSERT')) insertCalled = true
     if (sql.includes('google_id = $1')) {
-      return { rows: [{ id: 'user-existing', name: profile.name, email: profile.email, avatar: profile.avatar, provider: 'google' }] }
+      return { rows: [{ account_status: 'active', id: 'user-existing', name: profile.name, email: profile.email, avatar: profile.avatar, provider: 'google' }] }
     }
     return { rows: [] }
   })
@@ -57,11 +57,11 @@ test('POST /auth/google links Google to an existing local account with the same 
   t.mock.method(pool, 'query', async (sql) => {
     if (sql.includes('google_id = $1')) return { rows: [] } // no google user yet
     if (sql.startsWith('SELECT') && sql.includes('email = $1')) {
-      return { rows: [{ id: 'user-local', name: 'Rahul Sharma', email: profile.email, provider: 'local' }] }
+      return { rows: [{ account_status: 'active', id: 'user-local', name: 'Rahul Sharma', email: profile.email, provider: 'local' }] }
     }
     if (sql.startsWith('UPDATE')) {
       linkCalled = true
-      return { rows: [{ id: 'user-local', name: 'Rahul Sharma', email: profile.email, avatar: profile.avatar, provider: 'local' }] }
+      return { rows: [{ account_status: 'active', id: 'user-local', name: 'Rahul Sharma', email: profile.email, avatar: profile.avatar, provider: 'local' }] }
     }
     return { rows: [] }
   })
